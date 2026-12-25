@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brain surgery on a very small AI</title>
+<meta name="description" content="This AI has 24 brain cells. Cut the right ones and it forgets a single number.">
+<meta property="og:title" content="Brain surgery on a very small AI">
+<meta property="og:description" content="This AI has 24 brain cells. Cut the right ones and it forgets a single number.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://mgk71231.github.io/tiny-minds/assets/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/icon.svg">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body class="operate">
+<header class="top wrap"><b>tiny minds</b><nav class="row" style="gap:22px" aria-label="Games"><a href="./" aria-current=page>Operate</a><a href="teach.html">Teach</a><a href="breed.html">Breed</a><a href="predict.html">Outsmart</a></nav></header>
+<main class="wrap">
+<div class="ward">
+<div class="mission"><div><h1 id="goal">Make this AI forget 7</h1><p id="brief" style="margin-top:10px">It has 24 brain cells. Click one to cut it out, click the hole to put it back. Wipe out one number and leave the rest working.</p></div>
+<div class="row"><button class="btn" id="next">Try another number</button><button class="btn quiet" id="heal">Put everything back</button></div></div>
+<section aria-label="The drawing the AI is looking at"><div class="says" role="status"><div class="big" id="see"></div><div id="mood"></div></div><canvas class="pad" id="pad" aria-label="Draw a digit here"></canvas>
+<div class="row" style="margin-top:12px"><button class="btn quiet" id="sample">Show it a digit</button></div><p class="note" style="margin-top:10px">Or draw your own above.</p></section>
+<section class="theatre" aria-label="The brain"><div class="brain" id="brain"><svg viewBox="0 0 640 520" aria-hidden="true"><path fill="var(--brain)" d="M318 22c42-26 96-14 118 18 46-8 88 22 94 62 40 14 64 56 54 96 34 28 40 82 12 116 2 46-34 82-78 82-20 42-74 58-114 36-20 34-60 48-88 26-30 24-76 12-92-24-44 18-92-4-104-46-44 0-80-38-74-82C14 276 16 220 50 194c-10-42 16-82 54-92 6-42 48-70 92-60 24-34 82-46 122-20Z"/><path fill="none" stroke="var(--fold)" stroke-width="7" stroke-linecap="round" d="M318 30c-14 40 14 62 0 100M318 424c14-26-12-48 0-74M108 108c26-4 44 10 48 30M532 106c-26-2-44 14-46 34M52 198c24-2 40 10 44 26M586 202c-22-4-40 6-46 24M120 388c4-24 22-36 42-36M518 392c-4-24-20-38-40-38"/></svg></div>
+<p class="note" style="text-align:center;margin:14px auto 0">Each picture is what that cell looks for. A thick yellow ring means it is firing right now.</p></section>
+<section aria-label="What it still remembers"><h2>What it remembers</h2><ol class="memories" id="mem"></ol><p style="margin-top:16px" id="count" role="status"></p><button class="btn" id="card" style="margin-top:14px">Share this brain</button></section>
+</div>
+<section class="others" aria-label="More games">
+<a href="teach.html"><h2>Teach one your secret alphabet</h2><p>Invent three symbols, draw each three times, then let it sit an exam.</p></a>
+<a href="breed.html"><h2>Breed something that can run</h2><p>Start with a heap of springs that falls over. Send the winner to a friend.</p></a>
+<a href="predict.html"><h2>Try to be random</h2><p>It seals its guess in an envelope before you press. A hundred rounds.</p></a>
+</section>
+</main>
+<footer class="wrap"><p class="note">Everything runs in your browser. Nothing you draw or press is sent anywhere. <a href="https://github.com/mgk71231/tiny-minds">Read the code on GitHub</a>.</p></footer>
+<script type="module">
+import model from './assets/model.js';
+import { loadNet, hidden, readout, best, memory, others, forgot } from './core/net.js';
+import { $, el, Pad, paint, shareCard, wrapText, here } from './assets/ui.js';
+
+const net = loadNet(model), cut = new Set(), SPOTS = [];
+[[4, .2, .17], [6, .1, .355], [6, .085, .535], [5, .16, .705], [3, .3, .86]].forEach(([n, x, y]) => { for (let i = 0; i < n; i++) SPOTS.push([x + (1 - 2 * x) * i / (n - 1), y]); });
+let target = 7, act = null, won = '';
+const cells = SPOTS.map(([x, y], j) => {
+  const c = el('canvas'), b = el('button', { className: 'cell' }, c); b.style.left = x * 100 + '%'; b.style.top = y * 100 + '%';
+  c.width = c.height = 14; const g = c.getContext('2d'), im = g.createImageData(14, 14); let top = 0;
+  for (let i = 0; i < 196; i++) top = Math.max(top, Math.abs(net.w1[i * 24 + j]));
+  for (let i = 0; i < 196; i++) { const v = net.w1[i * 24 + j] / top, a = Math.min(1, Math.abs(v) * 1.5), to = v > 0 ? [61, 15, 46] : [12, 140, 140]; im.data.set([0, 1, 2].map(k => 255 + (to[k] - 255) * a).concat(255), i * 4); }
+  g.putImageData(im, 0, 0);
+  b.onclick = () => { cut.has(j) ? cut.delete(j) : cut.add(j); update(true); }; $('#brain').append(b); return b;
+});
+const rows = [...Array(10).keys()].map(d => { const i = el('i'), o = el('output'), li = el('li', {}, el('span', { className: 'd', textContent: d }), el('span', { className: 'bar' }, i), o); $('#mem').append(li); return { li, i, o }; });
+const pad = new Pad($('#pad'), x => { act = x && hidden(net, x); look(); });
+
+function mood(r, m) {
+  const a = r.reduce((s, v) => s + v) / 10;
+  if (cut.size === 24) return 'There is nobody left in here.';
+  if (a > .9) return 'I feel fine.';
+  if (a > .75) return 'Something is missing. I can’t say what.';
+  if (a > .5) return 'Have we met?';
+  return m.favouriteShare > .4 ? `Everything looks like a ${m.favourite} to me.` : 'Numbers are just shapes, really.';
+}
+let state;
+function look() {
+  if (!act) { $('#see').textContent = 'Show me a number.'; cells.forEach(c => c.style.setProperty('--fire', 0)); return; }
+  const p = readout(net, act, cut), k = best(p), top = Math.max(...act, 1e-6);
+  $('#see').textContent = p[k] > .8 ? `That’s a ${k}!` : p[k] > .5 ? `A ${k}, I think.` : `Um. A ${k}?`;
+  cells.forEach((c, j) => c.style.setProperty('--fire', cut.has(j) ? 0 : act[j] / top));
+}
+function update(byHand) {
+  state = memory(net, cut); const r = state.recall, o = others(r, target);
+  rows.forEach((w, d) => { const pc = Math.round(r[d] * 100); w.i.style.width = pc + '%'; w.o.textContent = pc + '%'; w.li.classList.toggle('target', d === target); });
+  cells.forEach((c, j) => { const out = cut.has(j); c.setAttribute('aria-pressed', out); c.setAttribute('aria-label', `Brain cell ${j + 1}, ${out ? 'cut out' : 'in place'}`); });
+  $('#mood').textContent = mood(r, state); $('#goal').textContent = `Make this AI forget ${target}`; look();
+  const par = net.par[target], done = forgot(r, target), n = cut.size, cuts = `${n} ${n === 1 ? 'cut' : 'cuts'}`;
+  $('#count').textContent = done ? `It has forgotten ${target} in ${cuts}. ${n === par ? 'Nobody can do it in fewer.' : `It can be done in ${par}.`}`
+    : !n ? `The fewest cuts that work: ${par}.` : r[target] <= .2 ? `${target} is gone, but so is too much else. The other numbers average ${Math.round(o * 100)}% and need 75%.` : `${cuts} so far. Get ${target} down to 20% or less. The fewest cuts that work: ${par}.`;
+  history.replaceState(null, '', n ? `#forget=${target}&cuts=${[...cut].sort((a, b) => a - b)}` : location.pathname + location.search);
+  if (byHand && done && won !== target + ':' + n) { won = target + ':' + n; const i = net.digits.findIndex((q, i) => q.y === target && best(readout(net, net.cache[i], new Set())) === target && best(readout(net, net.cache[i], cut)) !== target); if (i >= 0) pad.show(net.digits[i].x); setTimeout(() => { if (won === target + ':' + cut.size) card(); }, 1400); }
+}
+function headline() {
+  const r = state.recall, n = cut.size, w = n === 1 ? '1 brain cell' : `${n} brain cells`;
+  if (forgot(r, target)) return `I removed ${w} and this AI forgot what ${target} is.`;
+  if (!n) return 'This AI has 24 brain cells. Which ones would you remove?';
+  return `I removed ${w} from this AI. It now gets ${Math.round(r.reduce((s, v) => s + v) * 10)}% of digits right.`;
+}
+function card() {
+  shareCard({ file: 'brain.png', text: headline(), url: here() + (cut.size ? `#forget=${target}&cuts=${[...cut].sort((a, b) => a - b)}` : ''), field: '#0c6b6d', ink: '#fff', again: 'Keep operating', draw: g => {
+    g.save(); g.translate(610, 60); g.scale(.83, .83); const [a, b] = $('#brain svg').children; g.fillStyle = '#f7b9c4'; g.fill(new Path2D(a.getAttribute('d'))); g.strokeStyle = '#e88fa1'; g.lineWidth = 7; g.lineCap = 'round'; g.stroke(new Path2D(b.getAttribute('d')));
+    SPOTS.forEach(([x, y], j) => { const X = x * 640, Y = y * 520; g.save(); g.beginPath(); g.arc(X, Y, 38, 0, 7); g.clip(); if (cut.has(j)) { g.fillStyle = '#3d0f2e'; g.fillRect(X - 40, Y - 40, 80, 80); g.fillStyle = '#f7b9c4'; for (let i = -24; i < 25; i += 8) g.fillRect(X + i, Y - 12, 3, 24); } else { g.imageSmoothingEnabled = false; g.drawImage(cells[j].firstChild, X - 38, Y - 38, 76, 76); } g.restore(); });
+    g.restore(); g.fillStyle = '#fff'; g.font = '58px Bagel'; let y = wrapText(g, headline(), 64, 124, 520, 64);
+    const r = state.recall; g.font = '700 24px Atkinson'; g.textAlign = 'center';
+    r.forEach((v, d) => { const X = 64 + d * 52; g.fillStyle = '#07474c'; g.fillRect(X, 420, 38, 70); g.fillStyle = d === target ? '#ffd35c' : '#f7b9c4'; g.fillRect(X, 490 - 70 * v, 38, 70 * v); g.fillStyle = '#fff'; g.fillText(d, X + 19, 518); }); g.textAlign = 'left'; } });
+}
+let turn = 0;
+const show = d => pad.show(net.digits[d * 50 + turn++ * 7 % 50].x);
+$('#sample').onclick = () => show(turn % 3 ? Math.floor(Math.random() * 10) : target);
+$('#next').onclick = () => { target = (target + 1 + Math.floor(Math.random() * 9)) % 10; cut.clear(); won = ''; show(target); update(); };
+$('#heal').onclick = () => { cut.clear(); won = ''; update(); };
+$('#card').onclick = card;
+function fromLink() {
+  const q = new URLSearchParams(location.hash.slice(1)), f = q.get('forget'); target = /^\d$/.test(f ?? '') ? +f : 7; cut.clear();
+  (q.get('cuts') || '').split(',').forEach(v => { if (/^\d{1,2}$/.test(v) && +v < 24) cut.add(+v); });
+  if (cut.size) $('#brief').textContent = 'Someone sent you this brain with pieces missing. Put a cell back to see what it did, or put everything back and try it yourself.';
+  update(); show(target);
+}
+addEventListener('hashchange', fromLink); fromLink();
+</script>
+</body>
+</html>

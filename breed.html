@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Breed a creature that can run</title>
+<meta name="description" content="Start with a heap of springs that falls over. A few clicks of evolution later it sprints. Then race it against a friend’s.">
+<meta property="og:title" content="Breed a creature that can run">
+<meta property="og:description" content="Start with a heap of springs that falls over. A few clicks of evolution later it sprints. Then race it against a friend’s.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://mgk71231.github.io/tiny-minds/assets/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/icon.svg">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body class="breed">
+<header class="top wrap"><b>tiny minds</b><nav class="row" style="gap:22px" aria-label="Games"><a href="./">Operate</a><a href="teach.html">Teach</a><a href="breed.html" aria-current=page>Breed</a><a href="predict.html">Outsmart</a></nav></header>
+<main class="wrap">
+<h1 id="title">Breed something that can run</h1><p id="help" style="margin-top:12px">Sixty random heaps of springs try to run. The best ones have children. Nobody tells them how legs work.</p>
+<canvas class="track" id="track" role="img" aria-label="A race between generations"></canvas>
+<div class="row"><button class="btn" id="one">Breed one generation</button><button class="btn" id="ten">Breed ten</button><button class="btn quiet" id="race">Race again</button><button class="btn quiet" id="card">Challenge a friend</button><button class="btn quiet" id="fresh">Start a new herd</button></div>
+<div class="facts" id="facts" role="status"></div>
+</main>
+<footer class="wrap"><p class="note">Everything runs in your browser. Nothing you draw or press is sent anywhere. <a href="https://github.com/mgk71231/tiny-minds">Read the code on GitHub</a>.</p></footer>
+<script type="module">
+import { Herd, body, tick, where, distance, nameOf, toCode, fromCode, DT, SECONDS } from './core/walkers.js';
+import { $, shareCard, wrapText, here } from './assets/ui.js';
+
+const cv = $('#track'), g = cv.getContext('2d'), INK = ['#e88fa1', '#0c6b6d', '#ffd35c']; let herd, rival = null, lanes = [], raf, busy = false, time = 0, prev = 0;
+function readRival() { const code = new URLSearchParams(location.hash.slice(1)).get('rival'), genes = fromCode(code); rival = genes ? { genes, score: distance(genes) } : null;
+  if (rival) { $('#title').textContent = `Can you breed something faster than ${nameOf(rival.genes)}?`; $('#help').textContent = `A friend’s creature covers ${rival.score.toFixed(1)} m in ten seconds. Yours cannot stand up yet. Get breeding.`; } }
+function line() {
+  const L = [{ who: 'First ancestor', ...herd.history[0] }], c = herd.champion;
+  if (herd.gen > 1 && !rival) { const m = herd.history[herd.gen >> 1]; L.push({ who: `Generation ${m.gen}`, ...m }); }
+  if (herd.gen) L.push({ who: `Generation ${herd.gen}`, ...c, mine: true }); if (rival) L.push({ who: 'Your friend’s', ...rival });
+  lanes = L.map((l, i) => ({ ...l, name: nameOf(l.genes), c: body(l.genes), colour: INK[i % 3] })); time = 0; prev = performance.now(); cancelAnimationFrame(raf); raf = requestAnimationFrame(frame);
+}
+function facts() {
+  const c = herd.champion, a = herd.history[0], win = rival && herd.gen && c.score > rival.score;
+  $('#facts').replaceChildren(...[`Generation ${herd.gen}`, `${(herd.gen * 57 + 60).toLocaleString('en')} creatures tried`, herd.gen ? `${nameOf(c.genes)} runs ${c.score.toFixed(1)} m in ten seconds` : `${nameOf(a.genes)} moves ${Math.abs(a.score).toFixed(1)} m in ten seconds`, ...(win ? [`You beat ${nameOf(rival.genes)}!`] : [])].map(t => Object.assign(document.createElement('strong'), { textContent: t })));
+}
+function creature(g, c, ox, oy, s, colour, cam) {
+  const P = c.joints.map(j => [ox + (j.x - cam) * s, oy - j.y * s]); g.lineCap = 'round';
+  c.muscles.forEach(m => { g.strokeStyle = '#3d0f2e'; g.lineWidth = s * .19; g.beginPath(); g.moveTo(...P[m.a]); g.lineTo(...P[m.b]); g.stroke(); });
+  c.muscles.forEach(m => { g.strokeStyle = colour; g.lineWidth = s * .12; g.beginPath(); g.moveTo(...P[m.a]); g.lineTo(...P[m.b]); g.stroke(); });
+  P.forEach(p => { g.fillStyle = '#3d0f2e'; g.beginPath(); g.arc(...p, s * .13, 0, 7); g.fill(); });
+  const h = P.reduce((a, b) => b[1] < a[1] ? b : a), r = s * .17;
+  for (const d of [-1, 1]) { g.fillStyle = '#fff'; g.strokeStyle = '#3d0f2e'; g.lineWidth = s * .035; g.beginPath(); g.arc(h[0] + d * r * .95, h[1] - r * .5, r, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#3d0f2e'; g.beginPath(); g.arc(h[0] + d * r * .95 + r * .35, h[1] - r * .4, r * .45, 0, 7); g.fill(); }
+}
+function render() {
+  const w = cv.clientWidth, H = Math.max(130, Math.min(170, w * .3)), h = H * lanes.length, k = Math.min(2, devicePixelRatio || 1);
+  if (cv.width !== Math.round(w * k) || cv.height !== Math.round(h * k)) { cv.width = Math.round(w * k); cv.height = Math.round(h * k); cv.style.height = h + 'px'; }
+  g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, h);
+  const s = H * .3, lead = Math.max(...lanes.map(l => where(l.c))), cam = Math.max(0, lead - w / s * .62), ox = Math.min(w * .22, 170);
+  lanes.forEach((l, i) => {
+    const y = H * (i + 1) - 36; g.fillStyle = i % 2 ? '#d3ebe8' : '#e4f3f1'; g.fillRect(0, H * i, w, H); g.fillStyle = '#3d0f2e'; g.fillRect(0, y + s * .12, w, 3);
+    g.font = '13px Atkinson'; g.textAlign = 'center';
+    for (let m = Math.ceil((cam - ox / s) / 5) * 5; ox + (m - cam) * s < w; m += 5) if (m >= 0) { const X = ox + (m - cam) * s; g.fillRect(X, y + s * .12, 2, 9); g.fillText(m + ' m', X, y + s * .12 + 20); }
+    const x = where(l.c), sx = ox + (x - cam) * s; g.textAlign = 'left'; g.font = '19px Bagel'; g.fillText(l.name, 14, H * i + 26); g.font = '15px Atkinson'; g.fillText(`${l.who}, ${Math.max(0, x).toFixed(1)} m`, 14, H * i + 46);
+    if (sx < -s) { g.font = '700 14px Atkinson'; g.fillText(`${(cam - x).toFixed(0)} m behind`, 14, H * i + 68); } else creature(g, l.c, ox, y, s, l.colour, cam);
+  });
+}
+function frame(now) {
+  time += Math.min(.05, (now - prev) / 1000); prev = now;
+  for (const l of lanes) while (l.c.t < time - 1e-9 && l.c.t < SECONDS - DT / 2) tick(l.c);
+  render(); if (time < SECONDS) raf = requestAnimationFrame(frame);
+}
+function breed(n) {
+  if (busy) return; busy = true; const b = ['#one', '#ten', '#fresh', '#race', '#card'].map(q => $(q)); b.forEach(x => x.disabled = true);
+  const go = () => { herd.breed(); facts(); if (--n > 0) setTimeout(go); else { busy = false; b.forEach(x => x.disabled = false); line(); } }; setTimeout(go);
+}
+function fresh() { herd = new Herd((Math.random() * 2 ** 31) | 0); facts(); line(); }
+function card() {
+  const c = herd.champion, n = nameOf(c.genes), win = rival && c.score > rival.score, url = here() + '#rival=' + toCode(c.genes), text = win ? `My ${n} just beat ${nameOf(rival.genes)}: ${c.score.toFixed(1)} m in 10 seconds. Breed a faster one.` : `I bred ${n}. It runs ${c.score.toFixed(1)} m in 10 seconds. Breed a faster one.`;
+  shareCard({ file: 'creature.png', text, url, field: '#f7b9c4', ink: '#3d0f2e', again: 'Keep breeding', draw: g => { g.font = '92px Bagel'; g.fillText(n, 64, 140); g.font = '32px Atkinson'; wrapText(g, `Runs ${c.score.toFixed(1)} m in ten seconds after ${herd.gen} ${herd.gen === 1 ? 'generation' : 'generations'} of evolution.${win ? ` Beat ${nameOf(rival.genes)}.` : ' Can you breed a faster one?'}`, 64, 196, 470, 42);
+    const b = body(c.genes); for (let i = 0; i < 260; i++) tick(b); g.fillStyle = '#e4f3f1'; g.fillRect(600, 0, 600, 630); g.fillStyle = '#3d0f2e'; g.fillRect(600, 500, 600, 5); const xs = b.joints.map(j => j.x), mid = (Math.min(...xs) + Math.max(...xs)) / 2; creature(g, b, 900, 482, 170, '#ffd35c', mid); } });
+}
+$('#one').onclick = () => breed(1); $('#ten').onclick = () => breed(10); $('#race').onclick = line; $('#fresh').onclick = fresh; $('#card').onclick = card;
+addEventListener('resize', () => render()); addEventListener('hashchange', () => { readRival(); facts(); line(); });
+readRival(); fresh(); document.fonts.ready.then(render);
+</script>
+</body>
+</html>

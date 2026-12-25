@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teach a tiny AI your secret alphabet</title>
+<meta name="description" content="Invent three symbols, draw each three times, and a neural network learns them in your browser in seconds.">
+<meta property="og:title" content="Teach a tiny AI your secret alphabet">
+<meta property="og:description" content="Invent three symbols, draw each three times, and a neural network learns them in your browser in seconds.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://mgk71231.github.io/tiny-minds/assets/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/icon.svg">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body class="teach">
+<header class="top wrap"><b>tiny minds</b><nav class="row" style="gap:22px" aria-label="Games"><a href="./">Operate</a><a href="teach.html" aria-current=page>Teach</a><a href="breed.html">Breed</a><a href="predict.html">Outsmart</a></nav></header>
+<main class="wrap">
+<h1>Teach it your secret alphabet</h1><p id="help" style="margin-top:12px" role="status"></p>
+<div class="school"><section aria-label="Drawing"><canvas class="pad" id="pad" aria-label="Draw your symbol here"></canvas>
+<div class="row" style="margin-top:14px"><button class="btn" id="keep">Keep this drawing</button><button class="btn quiet" id="wipe">Wipe</button></div>
+<div class="row" id="marks" style="margin-top:14px" hidden></div></section>
+<section aria-label="Symbols"><div class="symbols" id="symbols"></div><p id="loss" class="note" role="status"></p>
+<div class="row" style="margin-top:16px"><button class="btn quiet" id="auto">Use ready-made symbols</button><button class="btn quiet" id="reset">Start over</button><button class="btn" id="card" hidden>See the report card</button></div></section></div>
+</main>
+<footer class="wrap"><p class="note">Everything runs in your browser. Nothing you draw or press is sent anywhere. <a href="https://github.com/mgk71231/tiny-minds">Read the code on GitHub</a>.</p></footer>
+<script type="module">
+import { Learner, rng, wobble } from './core/learner.js';
+import { $, el, Pad, paint, rasterise, shareCard, wrapText, here } from './assets/ui.js';
+
+const EXAM = 10, names = ['Blip', 'Zorp', 'Mek']; let examples, student, mode, marks, last;
+const rows = names.map((n, y) => {
+  const thumbs = [0, 1, 2].map(() => el('canvas')), bar = el('i'), input = el('input', { value: n, maxLength: 12 }); input.setAttribute('aria-label', `Name of symbol ${y + 1}`);
+  input.oninput = () => { names[y] = input.value.trim() || `Symbol ${y + 1}`; buttons(); say(); };
+  const box = el('div', { className: 'symbol' }, input, el('div', { className: 'thumbs' }, ...thumbs), el('div', { className: 'guess stage-guess' }, bar)); $('#symbols').append(box); return { thumbs, bar, box };
+});
+const pad = new Pad($('#pad'), (x, done) => { if (mode === 'exam') guess(x); if (mode === 'draw') $('#keep').disabled = !x; });
+const has = y => examples.filter(e => e.y === y && e.first).length, turn = () => [0, 1, 2].find(y => has(y) < 3);
+function say() {
+  const t = turn(); $('#help').textContent = mode === 'draw' ? `Draw “${names[t]}”, a symbol you just made up. Drawing ${has(t) + 1} of 3. You can rename your symbols, too.`
+    : mode === 'train' ? 'It is studying your nine drawings.' : marks.length >= EXAM ? 'Exam over. Keep drawing if you like, or see the report card.' : `Exam time. Draw any of your three symbols, then mark its answer. Question ${marks.length + 1} of ${EXAM}.`;
+  rows.forEach((r, y) => r.thumbs.forEach((c, i) => c.classList.toggle('next', mode === 'draw' && y === t && i === has(y))));
+  $('#keep').hidden = mode !== 'draw'; $('#auto').hidden = mode !== 'draw' || examples.length > 0; $('#marks').hidden = mode !== 'exam' || marks.length >= EXAM; $('#card').hidden = marks.length < EXAM;
+}
+function buttons() {
+  $('#marks').replaceChildren(el('span', { textContent: 'I drew:' }), ...names.map((n, y) => { const b = el('button', { className: 'btn', textContent: n, disabled: !last }); b.onclick = () => mark(y); return b; }));
+}
+function add(x, y, first) { const i = has(y); examples.push({ x, y, first }); if (first) paint(rows[y].thumbs[i], x); }
+function keep() { const x = pad.x; if (!x || mode !== 'draw') return; add(x, turn(), true); pad.clear(); $('#keep').disabled = true; if (turn() === undefined) train(170); else say(); }
+function train(steps) {
+  mode = 'train'; say(); let i = 0, shown = 0; const total = steps, t0 = performance.now(), me = student;
+  const go = () => { if (me !== student) return; const until = performance.now() + 14; let l; do { l = student.step(examples); shown = shown ? shown * .9 + l * .1 : l; i++; } while (i < total && performance.now() < until);
+    $('#loss').textContent = `Practice round ${i} of ${total}. Confusion: ${shown.toFixed(2)}`;
+    if (i < total) requestAnimationFrame(go); else { $('#loss').textContent = `Learned from ${examples.length} drawings in ${((performance.now() - t0) / 1000).toFixed(1)} seconds.`; mode = 'exam'; last = null; pad.clear(); buttons(); say(); } }; go();
+}
+function guess(x) {
+  last = x ? { x, p: student.predict(x) } : null; rows.forEach((r, y) => r.bar.style.width = last ? last.p[y] * 100 + '%' : 0); $('#marks').querySelectorAll('button').forEach(b => b.disabled = !last);
+  if (last) { const k = last.p.indexOf(Math.max(...last.p)); $('#loss').textContent = last.p[k] > .75 ? `That is ${names[k]}.` : `Maybe ${names[k]}? I am not sure.`; }
+}
+function mark(y) {
+  if (!last) return; const ok = last.p.indexOf(Math.max(...last.p)) === y; marks.push(ok); add(last.x, y, false); // every exam question is also a lesson
+  for (let i = 0; i < 12; i++) student.step(examples); pad.clear(); buttons(); $('#loss').textContent = ok ? 'Correct.' : `Wrong. It has now studied that ${names[y]} too.`; say(); if (marks.length === EXAM) card();
+}
+function card() {
+  const n = marks.filter(Boolean).length, grade = n === 10 ? 'A+' : n >= 9 ? 'A' : n >= 8 ? 'B' : n >= 6 ? 'C' : 'D';
+  const comment = n === 10 ? 'Annoyingly good. Asks for more homework.' : n >= 8 ? 'Bright. Easily distracted by curves.' : n >= 6 ? 'Tries hard. Guesses harder.' : 'Has eaten the worksheet.';
+  shareCard({ file: 'report-card.png', text: `I taught an AI a secret alphabet with 9 drawings. It scored ${n}/10.`, url: here(), field: '#ffd35c', ink: '#3d0f2e', again: 'Keep teaching', draw: g => {
+    g.font = '64px Bagel'; g.fillText('Report card', 64, 120); g.font = '30px Atkinson'; wrapText(g, `Learned ${names.join(', ')} from three drawings each, then got ${n} out of 10 right.`, 64, 176, 620, 40);
+    rows.forEach((r, y) => r.thumbs.forEach((c, i) => { const X = 64 + y * 200 + i * 60; g.fillStyle = '#fff'; g.fillRect(X, 300, 54, 54); g.imageSmoothingEnabled = true; g.drawImage(c, X, 300, 54, 54); if (!i) { g.fillStyle = '#3d0f2e'; g.font = '26px Bagel'; g.fillText(names[y], X, 394, 180); } }));
+    g.fillStyle = '#3d0f2e'; g.font = '30px Atkinson'; g.fillText(comment, 64, 470); g.font = '290px Bagel'; g.textAlign = 'center'; g.fillStyle = '#0c6b6d'; g.fillText(grade, 940, 390); g.textAlign = 'left'; } });
+}
+function start() { examples = []; marks = []; last = null; student = new Learner(3, Date.now()); mode = 'draw'; rows.forEach(r => { r.bar.style.width = 0; r.thumbs.forEach(c => paint(c, new Float32Array(196))); }); pad.clear(); $('#loss').textContent = ''; $('#keep').disabled = true; say(); }
+$('#keep').onclick = keep; $('#wipe').onclick = () => pad.clear(); $('#reset').onclick = start; $('#card').onclick = card;
+$('#auto').onclick = () => {
+  const line = (n, f) => Array.from({ length: n }, (_, i) => f(i / (n - 1))), S = [
+    [line(40, t => [.5 + Math.cos(t * 15) * t * .38, .5 + Math.sin(t * 15) * t * .38])],
+    [[[.15, .75], [.35, .25], [.5, .75], [.65, .25], [.85, .75]], [[.15, .92], [.85, .92]]],
+    [line(30, t => [.3 + Math.cos(t * 6.3) * .16, .3 + Math.sin(t * 6.3) * .16]), [[.42, .42], [.85, .85]], [[.85, .5], [.85, .85], [.5, .85]]]], r = rng(Date.now());
+  S.forEach((s, y) => { const x = rasterise(s); for (let i = 0; i < 3; i++) add(i ? wobble(x, r) : x, y, true); }); train(170);
+};
+addEventListener('keydown', e => { if (e.key === 'Enter' && mode === 'draw' && !/INPUT|BUTTON|A/.test(e.target.tagName)) keep(); });
+start();
+</script>
+</body>
+</html>

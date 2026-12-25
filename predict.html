@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Can you be random? The AI already guessed</title>
+<meta name="description" content="It seals its guess in an envelope before you press left or right. Most of us are easier to read than we think.">
+<meta property="og:title" content="Can you be random? The AI already guessed">
+<meta property="og:description" content="It seals its guess in an envelope before you press left or right. Most of us are easier to read than we think.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://mgk71231.github.io/tiny-minds/assets/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/icon.svg">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body class="predict">
+<header class="top wrap"><b>tiny minds</b><nav class="row" style="gap:22px" aria-label="Games"><a href="./">Operate</a><a href="teach.html">Teach</a><a href="breed.html">Breed</a><a href="predict.html" aria-current=page>Outsmart</a></nav></header>
+<main class="wrap">
+<div class="center"><h1>Press left or right. Be random.</h1><p style="margin-top:12px">Its guess is already in the envelope before you press. A real coin would keep it at about 50%.</p></div>
+<div class="game"><button class="side" id="L">Left</button><div class="envelope shut" id="env" role="status"></div><button class="side" id="R">Right</button></div>
+<p class="center" id="score" style="margin:0 auto" role="status"></p><canvas class="trace" id="trace" role="img" aria-label="How often the AI has been right so far"></canvas>
+<div class="center"><p class="note">You can use the arrow keys. The idea comes from Scott Aaronson’s classic demo.</p><div class="row" style="margin-top:16px"><button class="btn" id="card" hidden>See your result</button><button class="btn quiet" id="again">Start over</button></div></div>
+</main>
+<footer class="wrap"><p class="note">Everything runs in your browser. Nothing you draw or press is sent anywhere. <a href="https://github.com/mgk71231/tiny-minds">Read the code on GitHub</a>.</p></footer>
+<script type="module">
+import { Oracle } from './core/oracle.js';
+import { $, el, shareCard, wrapText, here } from './assets/ui.js';
+
+const N = 100, WORD = { L: 'Left', R: 'Right' }; let o = new Oracle(), timer;
+const cv = $('#trace'), curve = () => { let h = 0; return o.log.map((r, i) => (h += r.hit) / (i + 1)); };
+function plot(g, x, y, w, h, light) {
+  const Y = v => y + h - (v - .2) / .7 * h, pts = curve(); g.fillStyle = light; g.globalAlpha = .75; g.font = '15px Atkinson'; g.textAlign = 'left'; g.textAlign = 'right'; g.fillText('50%, a coin', x + w, Y(.5) + 22); g.textAlign = 'left'; g.fillRect(x, Y(.5), w, 2); g.globalAlpha = 1;
+  g.strokeStyle = '#ffd35c'; g.lineWidth = 5; g.lineJoin = 'round'; g.beginPath(); pts.slice(4).forEach((v, i) => g[i ? 'lineTo' : 'moveTo'](x + w * (i + 5) / N, Y(Math.max(.2, Math.min(.9, v))))); g.stroke();
+}
+function seal() { const e = $('#env'); e.className = 'envelope shut'; e.replaceChildren(el('span', { textContent: 'My guess is in here' })); }
+function draw() {
+  const w = cv.clientWidth, k = Math.min(2, devicePixelRatio || 1); cv.width = w * k; cv.height = 170 * k; cv.style.height = '170px'; const g = cv.getContext('2d'); g.scale(k, k); plot(g, 0, 10, w, 150, '#fff');
+  const n = o.log.length; $('#score').textContent = !n ? `${N} rounds.` : `Round ${n} of ${N}. It has read you right ${Math.round(o.score * 100)}% of the time.`; $('#card').hidden = n < N;
+}
+function press(key) {
+  if (o.log.length >= N) return; const { hit, guess } = o.press(key), e = $('#env'); e.className = 'envelope open';
+  e.replaceChildren(el('div', { className: 'big', textContent: WORD[guess] }), el('div', { textContent: hit ? 'Knew it.' : 'You got me.' })); clearTimeout(timer); draw();
+  if (o.log.length >= N) card(); else timer = setTimeout(seal, 650);
+}
+function verdict(p) { return p <= 40 ? 'You out-thought it.' : p <= 60 ? 'As hard to read as a coin.' : p <= 70 ? 'It has started to know you.' : p <= 80 ? 'An open book.' : 'It could finish your sentences.'; }
+function card() {
+  const p = Math.round(o.score * 100); shareCard({ file: 'prediction.png', text: `An AI guessed ${p}% of my “random” choices before I made them. How random are you?`, url: here(), field: '#3d0f2e', ink: '#fff', again: 'Close', draw: g => {
+    g.fillStyle = '#ffd35c'; g.font = '210px Bagel'; g.fillText(p + '%', 56, 240); g.fillStyle = '#fff'; g.font = '46px Bagel'; g.fillText(verdict(p), 64, 316); g.font = '28px Atkinson'; wrapText(g, `An AI guessed ${p} of my 100 “random” presses before I made them. A coin would score about 50.`, 660, 120, 470, 38); plot(g, 64, 350, 1072, 170, '#fff'); } });
+}
+$('#L').onclick = () => press('L'); $('#R').onclick = () => press('R'); $('#card').onclick = card; $('#again').onclick = () => { clearTimeout(timer); o = new Oracle(); seal(); draw(); };
+addEventListener('keydown', e => { if (e.repeat || $('dialog[open]')) return; const k = { ArrowLeft: 'L', ArrowRight: 'R' }[e.key]; if (k) { e.preventDefault(); press(k); } });
+addEventListener('resize', draw); seal(); draw(); document.fonts.ready.then(draw);
+</script>
+</body>
+</html>
